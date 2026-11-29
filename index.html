@@ -1,0 +1,885 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PawTrack - Street Dog Registry & Printable QR ID</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <style>
+        @media print {
+            body {
+                background: white !important;
+            }
+            body * {
+                visibility: hidden;
+            }
+            #printableIdCard, #printableIdCard * {
+                visibility: visible;
+            }
+            #qrModal {
+                position: absolute;
+                left: 0;
+                top: 0;
+                width: 100%;
+                height: 100%;
+                background: white !important;
+                display: flex !important;
+                align-items: center;
+                justify-content: center;
+                padding: 0;
+            }
+            #printableIdCard {
+                box-shadow: none !important;
+                border: 2px solid #047857 !important;
+                width: 340px !important;
+                margin: 0 auto;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+        }
+    </style>
+</head>
+<body id="appBody" class="bg-slate-100 text-slate-800 min-h-screen" onload="init()">
+
+    <!-- PUBLIC QR SCAN VIEW (Opens automatically when someone scans ?id=001) -->
+    <div id="publicScanView" class="hidden min-h-screen p-4 flex items-center justify-center bg-slate-100">
+        <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-slate-200 space-y-4">
+            <div class="bg-emerald-800 text-white px-4 py-2.5 rounded-xl flex items-center justify-between">
+                <span class="text-xs font-bold uppercase tracking-wider">🐾 PawTrack Street Dog Bio</span>
+                <span id="scanTagBadge" class="text-xs font-mono font-bold bg-emerald-600 px-2.5 py-0.5 rounded">ID #001</span>
+            </div>
+
+            <img id="scanPhoto" src="" alt="Dog Photo" class="hidden w-full h-56 object-cover rounded-xl border border-slate-200">
+
+            <div class="flex items-start justify-between gap-2">
+                <div>
+                    <h1 id="scanName" class="text-2xl font-extrabold text-slate-900">Loading Profile...</h1>
+                    <p id="scanLocation" class="text-xs text-slate-500 mt-0.5"></p>
+                </div>
+                <span id="scanStatusBadge" class="px-2.5 py-1 text-xs font-semibold rounded-full bg-emerald-100 text-emerald-800">Loading</span>
+            </div>
+
+            <div id="scanHospitalBox" class="hidden bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900">
+                <span class="font-bold uppercase block mb-0.5">🏥 Current Facility / Hospital</span>
+                <span id="scanHospitalText"></span>
+            </div>
+
+            <div class="grid grid-cols-3 gap-2 text-center bg-slate-50 p-3 rounded-xl border border-slate-200">
+                <div>
+                    <div class="text-[10px] uppercase text-slate-400 font-bold">Sterilized</div>
+                    <div id="scanSterilized" class="text-xs font-bold text-slate-800 mt-0.5">-</div>
+                </div>
+                <div>
+                    <div class="text-[10px] uppercase text-slate-400 font-bold">7-in-1</div>
+                    <div id="scanVaccine" class="text-xs font-bold text-slate-800 mt-0.5">-</div>
+                </div>
+                <div>
+                    <div class="text-[10px] uppercase text-slate-400 font-bold">Anti-Rabies</div>
+                    <div id="scanRabies" class="text-xs font-bold text-slate-800 mt-0.5">-</div>
+                </div>
+            </div>
+
+            <div class="bg-slate-50 p-3 rounded-xl border border-slate-200 text-xs space-y-1.5">
+                <p><strong>📞 Caretaker Contact:</strong> <span id="scanContact">-</span></p>
+                <p><strong>📝 Notes:</strong> <span id="scanNotes">-</span></p>
+            </div>
+        </div>
+    </div>
+
+    <!-- MAIN REGISTRY APP -->
+    <div id="mainAppShell">
+        <header class="bg-emerald-900 text-white shadow-lg border-b border-emerald-800">
+            <div class="max-w-7xl mx-auto px-4 py-5 flex flex-col sm:flex-row justify-between items-center gap-4">
+                <div>
+                    <h1 class="text-2xl font-bold flex items-center gap-2">🐕 PawTrack Registry</h1>
+                    <p class="text-emerald-100 text-sm">Street dog bio management, hospital admissions & printable QR ID tags.</p>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    <button type="button" onclick="openModal()" class="bg-emerald-500 hover:bg-emerald-400 text-white px-4 py-2 rounded-lg font-medium shadow transition flex items-center gap-1.5 text-sm">
+                        <span>➕ Register Dog</span>
+                    </button>
+                    <button type="button" onclick="exportData()" class="bg-slate-900 hover:bg-slate-800 text-white px-3 py-2 rounded-lg text-sm transition">Export JSON</button>
+                    <label class="bg-slate-900 hover:bg-slate-800 text-white px-3 py-2 rounded-lg text-sm transition cursor-pointer">
+                        Import <input type="file" id="importFile" accept=".json" class="hidden" onchange="importData(event)">
+                    </label>
+                </div>
+            </div>
+        </header>
+
+        <main class="max-w-7xl mx-auto px-4 py-6">
+            <div id="statsBar" class="grid grid-cols-2 sm:grid-cols-5 gap-3 mb-5"></div>
+
+            <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 mb-6 flex flex-col gap-4">
+                <div class="flex flex-col lg:flex-row gap-3 justify-between items-center">
+                    <input type="text" id="searchInput" onkeyup="renderDogs()" placeholder="Search name, ID (001), home or hospital location..." class="w-full lg:w-96 px-4 py-2 bg-white border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+                    <span id="cloudBadge" class="text-xs font-medium px-3 py-1 rounded-full bg-slate-100 text-slate-600">Checking storage...</span>
+                </div>
+
+                <div class="flex flex-wrap gap-1.5 items-center pt-1 border-t border-slate-100">
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1">Filter:</span>
+                    <button type="button" onclick="setFilter('all')" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 text-white transition" data-filter="all">All Dogs</button>
+                    <button type="button" onclick="setFilter('On Street - Normal')" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition" data-filter="On Street - Normal">On Street - Normal</button>
+                    <button type="button" onclick="setFilter('Under Treatment')" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition" data-filter="Under Treatment">Under Treatment</button>
+                    <button type="button" onclick="setFilter('Admitted for Sterilization')" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition" data-filter="Admitted for Sterilization">Admitted for Sterilization</button>
+                    <button type="button" onclick="setFilter('Admitted - Medical Care')" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition" data-filter="Admitted - Medical Care">Admitted - Medical</button>
+                    <button type="button" onclick="setFilter('Sterilized')" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition" data-filter="Sterilized">Sterilized (Yes)</button>
+                    <button type="button" onclick="setFilter('Unsterilized')" class="filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition" data-filter="Unsterilized">Not Sterilized (No)</button>
+                </div>
+            </div>
+
+            <div id="dogsGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"></div>
+        </main>
+    </div>
+
+    <!-- ADD / EDIT DOG MODAL -->
+    <div id="dogModal" class="fixed inset-0 bg-black/60 hidden z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-lg w-full max-h-[92vh] overflow-y-auto shadow-2xl">
+            <div class="p-5 border-b border-slate-100 flex justify-between items-center sticky top-0 bg-white z-10">
+                <div>
+                    <h3 id="modalTitle" class="text-lg font-bold text-slate-800">Register New Dog</h3>
+                    <p id="modalSubtitle" class="text-xs text-emerald-700 font-mono font-semibold">Assigned ID: 001</p>
+                </div>
+                <button type="button" onclick="closeModal()" class="text-slate-400 hover:text-slate-600 font-bold text-2xl leading-none">&times;</button>
+            </div>
+            <form id="dogForm" onsubmit="saveDog(event)" class="p-5 space-y-4">
+                <input type="hidden" id="dogId">
+
+                <div id="fixedFieldsBox" class="bg-emerald-50/70 p-3.5 rounded-xl border border-emerald-200/80 space-y-3 transition">
+                    <div class="flex justify-between items-center">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-800 flex items-center gap-1">
+                            <span>📌 Core Profile Details</span>
+                        </span>
+                        <button type="button" id="unlockToggleBtn" onclick="toggleUnlockFixedFields()" class="hidden text-[11px] font-semibold px-2.5 py-1 rounded-md bg-amber-100 hover:bg-amber-200 text-amber-800 border border-amber-300 transition flex items-center gap-1">
+                            <span>🔓 Unlock Fixed Details</span>
+                        </button>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wide mb-1">1. Dog Name *</label>
+                        <input type="text" id="name" required placeholder="e.g., Rocky or Bruno" class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wide mb-1">2. Home Territory Location *</label>
+                        <input type="text" id="location" required placeholder="e.g., Near Oshiwara Metro Gate 2" class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed">
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wide mb-1">3. Sterilization (ABC) *</label>
+                        <select id="sterilized" class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-600 disabled:cursor-not-allowed">
+                            <option value="Yes">Yes (Sterilized / Ear Notched)</option>
+                            <option value="No">No (Not Sterilized)</option>
+                        </select>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wide mb-1">4. Dog Photo (Upload or URL)</label>
+                        <div id="photoPreviewWrap" class="hidden mb-2 flex items-center justify-between bg-white p-2 rounded-lg border border-slate-200">
+                            <div class="flex items-center gap-2.5">
+                                <img id="photoPreview" src="" alt="Preview" class="w-12 h-12 rounded-lg object-cover border border-slate-200">
+                                <span class="text-xs text-slate-500">Photo attached</span>
+                            </div>
+                            <button type="button" onclick="clearPhoto()" class="text-xs text-rose-600 font-semibold px-2">Remove</button>
+                        </div>
+                        <input type="file" id="photoFile" accept="image/*" onchange="handlePhotoUpload(event)" class="w-full text-xs text-slate-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-600 file:text-white hover:file:bg-emerald-500 mb-2">
+                        <input type="url" id="photoUrl" placeholder="Or paste direct image link (https://...)" class="w-full px-3 py-1.5 bg-white border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                        <input type="hidden" id="photoData">
+                    </div>
+                </div>
+
+                <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 space-y-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wide mb-1">Current Status *</label>
+                        <select id="status" onchange="handleStatusChange()" class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-sm font-medium focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                            <option value="On Street - Normal">On Street - Normal</option>
+                            <option value="Under Treatment">Under Treatment (Outpatient / On-Street Care)</option>
+                            <option value="Admitted for Sterilization">Admitted for Sterilization (ABC Center)</option>
+                            <option value="Admitted - Medical Care">Admitted - Medical Care (Hospitalized)</option>
+                        </select>
+                    </div>
+
+                    <div id="hospitalFieldWrapper" class="hidden bg-amber-50 border border-amber-200 rounded-lg p-3 space-y-1.5 transition">
+                        <label id="hospitalLabel" class="block text-xs font-bold text-amber-900 uppercase tracking-wide">
+                            🏥 Hospital / ABC Clinic Location *
+                        </label>
+                        <input type="text" id="hospitalLocation" placeholder="e.g., BSPCA Hospital Parel / Malad ABC Center, Ward 4" class="w-full px-3 py-2 bg-white border border-amber-300 rounded-lg text-sm focus:ring-2 focus:ring-amber-500 focus:outline-none">
+                        <p class="text-[11px] text-amber-700">Specify the hospital, shelter, or ABC center where the dog is admitted or receiving care.</p>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-3 pt-1">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wide mb-1">7-in-1 Vaccination</label>
+                            <select id="vaccinated" class="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                                <option value="Yes">Yes</option>
+                                <option value="No">No</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wide mb-1">Anti-Rabies (ARV)</label>
+                            <select id="antiRabies" class="w-full px-2.5 py-2 bg-white border border-slate-300 rounded-lg text-xs focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                                <option value="Yes">Yes</option>
+                                <option value="No">No</option>
+                            </select>
+                        </div>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wide mb-1">Feeder / Caretaker Contact</label>
+                    <input type="text" id="contact" placeholder="Phone or Name" class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 uppercase tracking-wide mb-1">Medical, Admission & Behavior Notes</label>
+                    <textarea id="notes" rows="2" placeholder="Admission date, expected release date, temperament, medications..." class="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none"></textarea>
+                </div>
+
+                <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                    <button type="button" onclick="closeModal()" class="px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 rounded-lg transition">Cancel</button>
+                    <button type="submit" id="saveSubmitBtn" class="px-5 py-2 text-sm font-medium bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg shadow transition">Save Record</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- PRINTABLE QR ID MODAL -->
+    <div id="qrModal" class="fixed inset-0 bg-black/65 hidden z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl text-center">
+            <div id="printableIdCard" class="border-2 border-emerald-700 rounded-xl p-4 bg-white">
+                <div class="bg-emerald-700 text-white py-1.5 px-3 rounded-lg mb-3">
+                    <div class="text-[10px] uppercase tracking-widest font-semibold opacity-90">Community Street Dog ID</div>
+                    <div class="text-sm font-bold tracking-wide">🐾 PAWTRACK REGISTRY</div>
+                </div>
+
+                <h3 id="qrDogName" class="text-xl font-extrabold text-slate-900"></h3>
+                <p id="qrDogCode" class="text-xs font-mono font-bold text-emerald-700 mb-3"></p>
+
+                <div id="qrcodeContainer" class="flex justify-center my-2"></div>
+
+                <div class="text-left text-xs text-slate-700 space-y-1.5 mt-3 pt-3 border-t border-dashed border-slate-300">
+                    <p><strong>Home Area:</strong> <span id="qrLocation"></span></p>
+                    <p id="qrHospitalRow" class="hidden text-amber-800 bg-amber-50 px-2 py-1 rounded"><strong>Current Facility:</strong> <span id="qrHospital"></span></p>
+                    <p><strong>Status:</strong> <span id="qrStatus"></span></p>
+                    <p><strong>Sterilized (ABC):</strong> <span id="qrSterilized"></span></p>
+                    <p><strong>7-in-1 / ARV:</strong> <span id="qrVaccines"></span></p>
+                    <p><strong>Caretaker:</strong> <span id="qrContact"></span></p>
+                </div>
+                <p id="qrScanUrlText" class="text-[10px] text-slate-400 break-all mt-2 font-mono"></p>
+            </div>
+
+            <div class="flex gap-2 mt-5 no-print">
+                <button type="button" onclick="window.print()" class="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white py-2 rounded-lg text-sm font-semibold shadow transition">
+                    🖨️ Print ID Tag
+                </button>
+                <button type="button" onclick="closeQrModal()" class="flex-1 bg-slate-200 hover:bg-slate-300 text-slate-800 py-2 rounded-lg text-sm font-semibold transition">
+                    Close
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // PASTE YOUR FIREBASE REALTIME DATABASE URL INSIDE THE QUOTES BELOW (no trailing slash)
+        // Example: "https://street-dogs-default-rtdb.asia-southeast1.firebasedatabase.app"
+        const FIREBASE_DB_URL = "https://console.firebase.google.com/project/street-dog-18b03/database/street-dog-18b03-default-rtdb/data/~2F";
+
+        const STORAGE_KEY = 'pawtrack_dogs_v2';
+        let dogs = [];
+        let currentFilter = 'all';
+        let fixedFieldsUnlocked = false;
+
+        async function init() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const scannedId = urlParams.get('id');
+
+            if (scannedId) {
+                document.getElementById('mainAppShell').classList.add('hidden');
+                document.getElementById('publicScanView').classList.remove('hidden');
+                await loadPublicBio(scannedId);
+                return;
+            }
+
+            await loadAllDogs();
+            renderStats();
+            renderDogs();
+        }
+
+        function getScanUrl(id) {
+            return `${window.location.origin}${window.location.pathname}?id=${encodeURIComponent(id)}`;
+        }
+
+        async function loadAllDogs() {
+            const badge = document.getElementById('cloudBadge');
+            const saved = localStorage.getItem(STORAGE_KEY);
+            if (saved) {
+                try {
+                    const parsed = JSON.parse(saved);
+                    if (Array.isArray(parsed)) dogs = parsed;
+                } catch (e) {
+                    dogs = [];
+                }
+            }
+
+            if (!FIREBASE_DB_URL) {
+                if (badge) {
+                    badge.textContent = '⚠️ Local-only mode (Add FIREBASE_DB_URL for QR scanning)';
+                    badge.className = 'text-xs font-medium px-3 py-1 rounded-full bg-amber-100 text-amber-800';
+                }
+                return;
+            }
+
+            try {
+                const res = await fetch(`${FIREBASE_DB_URL}/dogs.json`);
+                if (res.ok) {
+                    const data = await res.json();
+                    if (data && typeof data === 'object') {
+                        dogs = Object.values(data);
+                        localStorage.setItem(STORAGE_KEY, JSON.stringify(dogs));
+                    }
+                    if (badge) {
+                        badge.textContent = '☁️ Cloud Synced (QR Ready)';
+                        badge.className = 'text-xs font-medium px-3 py-1 rounded-full bg-emerald-100 text-emerald-800';
+                    }
+                }
+            } catch (err) {
+                if (badge) {
+                    badge.textContent = '⚠️ Offline / Check Firebase URL';
+                    badge.className = 'text-xs font-medium px-3 py-1 rounded-full bg-rose-100 text-rose-800';
+                }
+            }
+        }
+
+        async function loadPublicBio(scannedId) {
+            let dog = null;
+
+            if (FIREBASE_DB_URL) {
+                try {
+                    const res = await fetch(`${FIREBASE_DB_URL}/dogs/${encodeURIComponent(scannedId)}.json`);
+                    if (res.ok) dog = await res.json();
+                } catch (e) {}
+            }
+
+            if (!dog) {
+                const saved = localStorage.getItem(STORAGE_KEY);
+                if (saved) {
+                    try {
+                        const list = JSON.parse(saved);
+                        dog = list.find(d => String(d.id) === String(scannedId));
+                    } catch (e) {}
+                }
+            }
+
+            if (!dog) {
+                document.getElementById('scanName').textContent = 'Dog Profile Not Found';
+                document.getElementById('scanLocation').textContent = `No record found for ID #${scannedId}. Make sure FIREBASE_DB_URL is set.`;
+                document.getElementById('scanStatusBadge').textContent = 'Not Found';
+                return;
+            }
+
+            document.getElementById('scanTagBadge').textContent = `ID #${dog.id}`;
+            document.getElementById('scanName').textContent = dog.name;
+            document.getElementById('scanLocation').textContent = `📍 Home Area: ${dog.location || 'Not specified'}`;
+            document.getElementById('scanStatusBadge').textContent = dog.status || 'On Street - Normal';
+
+            const photoSrc = dog.photoData || dog.photoUrl || '';
+            if (photoSrc) {
+                const img = document.getElementById('scanPhoto');
+                img.src = photoSrc;
+                img.classList.remove('hidden');
+            }
+
+            if (dog.hospitalLocation && (isAdmittedStatus(dog.status) || dog.status === 'Under Treatment')) {
+                document.getElementById('scanHospitalBox').classList.remove('hidden');
+                document.getElementById('scanHospitalText').textContent = dog.hospitalLocation;
+            }
+
+            document.getElementById('scanSterilized').textContent = dog.sterilized === 'Yes' ? 'Yes (ABC)' : 'No';
+            document.getElementById('scanVaccine').textContent = dog.vaccinated || 'No';
+            document.getElementById('scanRabies').textContent = dog.antiRabies || 'No';
+            document.getElementById('scanContact').textContent = dog.contact || 'Not listed';
+            document.getElementById('scanNotes').textContent = dog.notes || 'None';
+        }
+
+        function saveToStorage() {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(dogs));
+            renderStats();
+        }
+
+        function formatDogId(num) {
+            return String(num).padStart(3, '0');
+        }
+
+        function getNextIdNumber() {
+            if (!dogs.length) return 1;
+            const maxNum = dogs.reduce((max, d) => {
+                const n = parseInt(d.id, 10);
+                return !isNaN(n) && n > max ? n : max;
+            }, 0);
+            return maxNum + 1;
+        }
+
+        function escapeHtml(str) {
+            if (!str) return '';
+            return String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+        }
+
+        function isAdmittedStatus(status) {
+            return status === 'Admitted for Sterilization' || status === 'Admitted - Medical Care';
+        }
+
+        function handleStatusChange() {
+            const statusEl = document.getElementById('status');
+            const wrapper = document.getElementById('hospitalFieldWrapper');
+            const label = document.getElementById('hospitalLabel');
+            const input = document.getElementById('hospitalLocation');
+            if (!statusEl || !wrapper || !label || !input) return;
+
+            const status = statusEl.value;
+            if (isAdmittedStatus(status)) {
+                wrapper.classList.remove('hidden');
+                input.required = true;
+                label.textContent = status === 'Admitted for Sterilization'
+                    ? '🏥 ABC / Sterilization Center Location *'
+                    : '🏥 Hospital / Medical Facility Location *';
+            } else if (status === 'Under Treatment') {
+                wrapper.classList.remove('hidden');
+                input.required = false;
+                label.textContent = '🏥 Clinic / Treatment Location (Optional)';
+            } else {
+                wrapper.classList.add('hidden');
+                input.required = false;
+            }
+        }
+
+        function handlePhotoUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const img = new Image();
+                img.onload = function() {
+                    const canvas = document.createElement('canvas');
+                    const maxW = 550;
+                    const scale = Math.min(1, maxW / img.width);
+                    canvas.width = img.width * scale;
+                    canvas.height = img.height * scale;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                    const compressed = canvas.toDataURL('image/jpeg', 0.72);
+                    document.getElementById('photoData').value = compressed;
+                    document.getElementById('photoPreview').src = compressed;
+                    document.getElementById('photoPreviewWrap').classList.remove('hidden');
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function clearPhoto() {
+            document.getElementById('photoData').value = '';
+            document.getElementById('photoUrl').value = '';
+            document.getElementById('photoFile').value = '';
+            document.getElementById('photoPreviewWrap').classList.add('hidden');
+        }
+
+        function setFixedFieldsLocked(locked) {
+            const nameEl = document.getElementById('name');
+            const locEl = document.getElementById('location');
+            const sterEl = document.getElementById('sterilized');
+            const btn = document.getElementById('unlockToggleBtn');
+            const box = document.getElementById('fixedFieldsBox');
+
+            [nameEl, locEl, sterEl].forEach(el => {
+                if (el) el.disabled = locked;
+            });
+
+            if (btn) {
+                btn.innerHTML = locked
+                    ? '<span>🔓 Unlock Fixed Details</span>'
+                    : '<span>🔒 Lock Fixed Details</span>';
+            }
+
+            if (box) {
+                if (locked) {
+                    box.classList.remove('bg-amber-50/60', 'border-amber-300');
+                    box.classList.add('bg-emerald-50/70', 'border-emerald-200/80');
+                } else {
+                    box.classList.remove('bg-emerald-50/70', 'border-emerald-200/80');
+                    box.classList.add('bg-amber-50/60', 'border-amber-300');
+                }
+            }
+        }
+
+        function toggleUnlockFixedFields() {
+            fixedFieldsUnlocked = !fixedFieldsUnlocked;
+            setFixedFieldsLocked(!fixedFieldsUnlocked);
+        }
+
+        function renderStats() {
+            const statsBar = document.getElementById('statsBar');
+            if (!statsBar) return;
+            const total = dogs.length;
+            const sterilized = dogs.filter(d => d.sterilized === 'Yes').length;
+            const admitted = dogs.filter(d => isAdmittedStatus(d.status)).length;
+            const treatment = dogs.filter(d => d.status === 'Under Treatment').length;
+            const onStreet = dogs.filter(d => d.status === 'On Street - Normal').length;
+
+            statsBar.innerHTML = `
+                <div class="bg-white rounded-xl p-3 shadow-sm border border-slate-200">
+                    <div class="text-[11px] font-bold uppercase text-slate-400">Total Registered</div>
+                    <div class="text-2xl font-extrabold text-slate-800 mt-0.5">${total}</div>
+                </div>
+                <div class="bg-white rounded-xl p-3 shadow-sm border border-slate-200">
+                    <div class="text-[11px] font-bold uppercase text-emerald-600">Sterilized (ABC)</div>
+                    <div class="text-2xl font-extrabold text-emerald-700 mt-0.5">${sterilized}</div>
+                </div>
+                <div class="bg-white rounded-xl p-3 shadow-sm border border-slate-200">
+                    <div class="text-[11px] font-bold uppercase text-purple-600">Admitted (Hospital/ABC)</div>
+                    <div class="text-2xl font-extrabold text-purple-700 mt-0.5">${admitted}</div>
+                </div>
+                <div class="bg-white rounded-xl p-3 shadow-sm border border-slate-200">
+                    <div class="text-[11px] font-bold uppercase text-amber-600">Under Treatment</div>
+                    <div class="text-2xl font-extrabold text-amber-700 mt-0.5">${treatment}</div>
+                </div>
+                <div class="bg-white rounded-xl p-3 shadow-sm border border-slate-200 col-span-2 sm:col-span-1">
+                    <div class="text-[11px] font-bold uppercase text-sky-600">On Street - Normal</div>
+                    <div class="text-2xl font-extrabold text-sky-700 mt-0.5">${onStreet}</div>
+                </div>
+            `;
+        }
+
+        function getStatusBadge(status) {
+            switch (status) {
+                case 'On Street - Normal':
+                    return '<span class="px-2.5 py-1 text-xs font-semibold rounded-full bg-emerald-100 text-emerald-800">On Street - Normal</span>';
+                case 'Under Treatment':
+                    return '<span class="px-2.5 py-1 text-xs font-semibold rounded-full bg-amber-100 text-amber-800">Under Treatment</span>';
+                case 'Admitted for Sterilization':
+                    return '<span class="px-2.5 py-1 text-xs font-semibold rounded-full bg-purple-100 text-purple-800">Admitted - Sterilization (ABC)</span>';
+                case 'Admitted - Medical Care':
+                    return '<span class="px-2.5 py-1 text-xs font-semibold rounded-full bg-rose-100 text-rose-800">Admitted - Medical Care</span>';
+                default:
+                    return `<span class="px-2.5 py-1 text-xs font-semibold rounded-full bg-slate-100 text-slate-800">${escapeHtml(status)}</span>`;
+            }
+        }
+
+        function setFilter(filter) {
+            currentFilter = filter;
+            document.querySelectorAll('.filter-btn').forEach(btn => {
+                if (btn.dataset.filter === filter) {
+                    btn.className = 'filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 text-white transition';
+                } else {
+                    btn.className = 'filter-btn px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-100 text-slate-700 hover:bg-slate-200 transition';
+                }
+            });
+            renderDogs();
+        }
+
+        function getFilteredDogs() {
+            const searchInput = document.getElementById('searchInput');
+            const query = searchInput ? searchInput.value.toLowerCase().trim() : '';
+
+            return dogs.filter(dog => {
+                let matchesFilter = true;
+                if (currentFilter === 'Sterilized') {
+                    matchesFilter = dog.sterilized === 'Yes';
+                } else if (currentFilter === 'Unsterilized') {
+                    matchesFilter = dog.sterilized === 'No';
+                } else if (currentFilter !== 'all') {
+                    matchesFilter = dog.status === currentFilter;
+                }
+
+                const matchesSearch = !query ||
+                    (dog.id && dog.id.toLowerCase().includes(query)) ||
+                    (dog.name && dog.name.toLowerCase().includes(query)) ||
+                    (dog.location && dog.location.toLowerCase().includes(query)) ||
+                    (dog.hospitalLocation && dog.hospitalLocation.toLowerCase().includes(query)) ||
+                    (dog.contact && dog.contact.toLowerCase().includes(query)) ||
+                    (dog.notes && dog.notes.toLowerCase().includes(query));
+
+                return matchesFilter && matchesSearch;
+            });
+        }
+
+        function renderDogs() {
+            const grid = document.getElementById('dogsGrid');
+            if (!grid) return;
+            const filtered = getFilteredDogs();
+
+            if (!filtered.length) {
+                grid.innerHTML = `
+                    <div class="col-span-full bg-white rounded-2xl p-10 text-center shadow-sm border border-slate-200">
+                        <p class="text-slate-600 font-medium">No dog records found matching your filter or search.</p>
+                        <button type="button" onclick="openModal()" class="mt-3 bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-2 rounded-lg text-sm font-medium transition">
+                            + Register a Dog
+                        </button>
+                    </div>`;
+                return;
+            }
+
+            grid.innerHTML = filtered.map(dog => {
+                const showFacilityBox = Boolean(dog.hospitalLocation) && (isAdmittedStatus(dog.status) || dog.status === 'Under Treatment');
+                const photoSrc = dog.photoData || dog.photoUrl || '';
+
+                return `
+                <div class="bg-white rounded-2xl shadow-sm hover:shadow-md transition overflow-hidden border border-slate-200 flex flex-col justify-between">
+                    <div>
+                        ${photoSrc ? `<img src="${escapeHtml(photoSrc)}" alt="${escapeHtml(dog.name)}" class="w-full h-44 object-cover border-b border-slate-100">` : ''}
+                        <div class="p-5 pb-3">
+                            <div class="flex justify-between items-start gap-2 mb-2">
+                                <div>
+                                    <div class="flex items-center gap-2">
+                                        <span class="text-xs font-mono font-bold px-2 py-0.5 rounded bg-slate-900 text-emerald-300">#${escapeHtml(dog.id)}</span>
+                                        <h3 class="text-xl font-bold text-slate-900">${escapeHtml(dog.name)}</h3>
+                                    </div>
+                                    <p class="text-xs text-slate-500 mt-1">📍 <strong>Home:</strong> ${escapeHtml(dog.location)}</p>
+                                </div>
+                                ${getStatusBadge(dog.status)}
+                            </div>
+
+                            ${showFacilityBox ? `
+                                <div class="mt-2.5 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-xs text-amber-900">
+                                    <span class="font-bold">🏥 ${isAdmittedStatus(dog.status) ? 'Admitted At:' : 'Treatment At:'}</span> ${escapeHtml(dog.hospitalLocation)}
+                                </div>
+                            ` : ''}
+
+                            <div class="grid grid-cols-3 gap-2 my-3 text-center bg-slate-50 p-2.5 rounded-xl border border-slate-100">
+                                <div>
+                                    <div class="text-[10px] uppercase text-slate-400 font-semibold">Sterilized</div>
+                                    <div class="text-xs font-bold ${dog.sterilized === 'Yes' ? 'text-emerald-600' : 'text-rose-600'}">${dog.sterilized === 'Yes' ? 'Yes (ABC)' : 'No'}</div>
+                                </div>
+                                <div>
+                                    <div class="text-[10px] uppercase text-slate-400 font-semibold">7-in-1</div>
+                                    <div class="text-xs font-bold ${dog.vaccinated === 'Yes' ? 'text-emerald-600' : 'text-slate-600'}">${escapeHtml(dog.vaccinated || 'No')}</div>
+                                </div>
+                                <div>
+                                    <div class="text-[10px] uppercase text-slate-400 font-semibold">Anti-Rabies</div>
+                                    <div class="text-xs font-bold ${dog.antiRabies === 'Yes' ? 'text-emerald-600' : 'text-slate-600'}">${escapeHtml(dog.antiRabies || 'No')}</div>
+                                </div>
+                            </div>
+
+                            ${dog.contact ? `<p class="text-xs text-slate-600 mb-1">📞 <strong>Caretaker:</strong> ${escapeHtml(dog.contact)}</p>` : ''}
+                            ${dog.notes ? `<p class="text-xs text-slate-600 bg-slate-50 p-2.5 rounded-lg border border-slate-100 mt-2">${escapeHtml(dog.notes)}</p>` : ''}
+                        </div>
+                    </div>
+
+                    <div class="px-5 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2">
+                        <div class="flex gap-1.5">
+                            <button type="button" onclick="openModal('${escapeHtml(dog.id)}')" class="px-3 py-1.5 text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 rounded-lg transition">
+                                Update / Edit
+                            </button>
+                            <button type="button" onclick="openQrModal('${escapeHtml(dog.id)}')" class="px-3 py-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-500 text-white rounded-lg transition">
+                                QR ID
+                            </button>
+                        </div>
+                        <button type="button" onclick="deleteDog('${escapeHtml(dog.id)}')" class="text-xs font-semibold text-rose-600 hover:text-rose-800 px-1.5 py-1">Delete</button>
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        function openModal(id = null) {
+            const form = document.getElementById('dogForm');
+            if (!form) return;
+            form.reset();
+            clearPhoto();
+
+            const dogIdInput = document.getElementById('dogId');
+            const unlockBtn = document.getElementById('unlockToggleBtn');
+            fixedFieldsUnlocked = false;
+
+            if (id) {
+                const dog = dogs.find(d => d.id === id);
+                if (!dog) return;
+                document.getElementById('modalTitle').textContent = `Update Record — ${dog.name}`;
+                document.getElementById('modalSubtitle').textContent = `Registry ID: #${dog.id} (Fixed details locked by default)`;
+                dogIdInput.value = dog.id;
+                document.getElementById('name').value = dog.name || '';
+                document.getElementById('location').value = dog.location || '';
+                document.getElementById('sterilized').value = dog.sterilized || 'No';
+                document.getElementById('photoUrl').value = dog.photoUrl || '';
+                document.getElementById('photoData').value = dog.photoData || '';
+                document.getElementById('status').value = dog.status || 'On Street - Normal';
+                document.getElementById('hospitalLocation').value = dog.hospitalLocation || '';
+                document.getElementById('vaccinated').value = dog.vaccinated || 'No';
+                document.getElementById('antiRabies').value = dog.antiRabies || 'No';
+                document.getElementById('contact').value = dog.contact || '';
+                document.getElementById('notes').value = dog.notes || '';
+
+                const existingPhoto = dog.photoData || dog.photoUrl || '';
+                if (existingPhoto) {
+                    document.getElementById('photoPreview').src = existingPhoto;
+                    document.getElementById('photoPreviewWrap').classList.remove('hidden');
+                }
+
+                if (unlockBtn) unlockBtn.classList.remove('hidden');
+                setFixedFieldsLocked(true);
+            } else {
+                const nextId = formatDogId(getNextIdNumber());
+                document.getElementById('modalTitle').textContent = 'Register New Dog';
+                document.getElementById('modalSubtitle').textContent = `Assigned ID: #${nextId}`;
+                dogIdInput.value = '';
+                if (unlockBtn) unlockBtn.classList.add('hidden');
+                setFixedFieldsLocked(false);
+            }
+
+            handleStatusChange();
+            document.getElementById('dogModal').classList.remove('hidden');
+        }
+
+        function closeModal() {
+            document.getElementById('dogModal').classList.add('hidden');
+        }
+
+        async function saveDog(event) {
+            event.preventDefault();
+            const submitBtn = document.getElementById('saveSubmitBtn');
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Saving...';
+
+            const existingId = document.getElementById('dogId').value;
+            const id = existingId || formatDogId(getNextIdNumber());
+
+            const dogRecord = {
+                id,
+                name: document.getElementById('name').value.trim(),
+                location: document.getElementById('location').value.trim(),
+                sterilized: document.getElementById('sterilized').value,
+                photoUrl: document.getElementById('photoUrl').value.trim(),
+                photoData: document.getElementById('photoData').value,
+                status: document.getElementById('status').value,
+                hospitalLocation: document.getElementById('hospitalLocation').value.trim(),
+                vaccinated: document.getElementById('vaccinated').value,
+                antiRabies: document.getElementById('antiRabies').value,
+                contact: document.getElementById('contact').value.trim(),
+                notes: document.getElementById('notes').value.trim(),
+                updatedAt: new Date().toISOString()
+            };
+
+            const idx = dogs.findIndex(d => d.id === id);
+            if (idx >= 0) {
+                dogs[idx] = dogRecord;
+            } else {
+                dogs.push(dogRecord);
+            }
+
+            saveToStorage();
+
+            if (FIREBASE_DB_URL) {
+                try {
+                    const res = await fetch(`${FIREBASE_DB_URL}/dogs/${encodeURIComponent(id)}.json`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(dogRecord)
+                    });
+                    if (!res.ok) throw new Error('Firebase rejected write');
+                } catch (err) {
+                    alert('Saved on this phone, but cloud sync failed. Check your FIREBASE_DB_URL and database rules.');
+                }
+            }
+
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Save Record';
+            closeModal();
+            renderDogs();
+        }
+
+        function openQrModal(id) {
+            const dog = dogs.find(d => d.id === id);
+            if (!dog) return;
+
+            const scanUrl = getScanUrl(dog.id);
+            document.getElementById('qrDogName').textContent = dog.name;
+            document.getElementById('qrDogCode').textContent = `ID #${dog.id}`;
+            document.getElementById('qrLocation').textContent = dog.location || '-';
+            document.getElementById('qrStatus').textContent = dog.status || '-';
+            document.getElementById('qrSterilized').textContent = dog.sterilized === 'Yes' ? 'Yes (ABC)' : 'No';
+            document.getElementById('qrVaccines').textContent = `${dog.vaccinated || 'No'} / ${dog.antiRabies || 'No'}`;
+            document.getElementById('qrContact').textContent = dog.contact || '-';
+            document.getElementById('qrScanUrlText').textContent = scanUrl;
+
+            const hospitalRow = document.getElementById('qrHospitalRow');
+            if (dog.hospitalLocation && (isAdmittedStatus(dog.status) || dog.status === 'Under Treatment')) {
+                hospitalRow.classList.remove('hidden');
+                document.getElementById('qrHospital').textContent = dog.hospitalLocation;
+            } else {
+                hospitalRow.classList.add('hidden');
+            }
+
+            const container = document.getElementById('qrcodeContainer');
+            container.innerHTML = '';
+            new QRCode(container, {
+                text: scanUrl,
+                width: 150,
+                height: 150,
+                correctLevel: QRCode.CorrectLevel.H
+            });
+
+            document.getElementById('qrModal').classList.remove('hidden');
+        }
+
+        function closeQrModal() {
+            document.getElementById('qrModal').classList.add('hidden');
+        }
+
+        async function deleteDog(id) {
+            if (!confirm(`Delete dog record #${id}?`)) return;
+            dogs = dogs.filter(d => d.id !== id);
+            saveToStorage();
+            renderDogs();
+
+            if (FIREBASE_DB_URL) {
+                try {
+                    await fetch(`${FIREBASE_DB_URL}/dogs/${encodeURIComponent(id)}.json`, {
+                        method: 'DELETE'
+                    });
+                } catch (e) {}
+            }
+        }
+
+        function exportData() {
+            const blob = new Blob([JSON.stringify(dogs, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'pawtrack-registry.json';
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        async function importData(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+            try {
+                const text = await file.text();
+                const imported = JSON.parse(text);
+                if (!Array.isArray(imported)) throw new Error('Invalid format');
+                dogs = imported;
+                saveToStorage();
+                renderDogs();
+
+                if (FIREBASE_DB_URL) {
+                    const obj = {};
+                    dogs.forEach(d => { obj[d.id] = d; });
+                    await fetch(`${FIREBASE_DB_URL}/dogs.json`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(obj)
+                    });
+                }
+            } catch (e) {
+                alert('Invalid JSON backup file.');
+            }
+        }
+    </script>
+</body>
+</html>
